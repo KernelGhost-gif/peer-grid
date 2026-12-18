@@ -1,36 +1,39 @@
 # Peer Grid
 
-Peer Grid is an offline-first, decentralized networking and application platform for devices that must continue exchanging data and coordinating work when cloud services, DNS, public relays, or continuous connectivity are unavailable.
+Peer Grid is an offline-first decentralized networking and application platform for devices that must exchange data and coordinate work when cloud services, DNS, public relays, or continuous connectivity are unavailable.
 
 ## First implementation milestone: Proof-Carrying Custody Mesh (PCCM)
 
-The first engineering milestone is a custody substrate that distinguishes:
+PCCM distinguishes four events that must never be conflated:
 
 - **Transport receipt:** bytes reached a peer.
 - **Provisional cache:** a peer fsynced a best-effort copy without acquiring exclusive custody rights.
-- **Strict custody:** a peer fsynced the capsule and acquired a unique replication voucher through a namespace-scoped 3-of-4 witness certificate.
+- **Strict custody:** a peer fsynced a capsule and acquired a unique replication voucher through a namespace-scoped 3-of-4 witness certificate.
 - **Delivery receipt:** the destination durably accepted the capsule.
 
-PCCM uses signed content-addressed capsules, durable journals, generation-bound voucher transitions, retry-safe transfer IDs, causal application operations, and a separate partition-cache lane. It does not claim that signatures can prove a device will remain powered or honest.
+The core implements signed content-addressed capsules, a checksummed append-only durable journal, generation-bound voucher transitions, retry-safe transfer IDs, witness certificates, and a separate partition-cache lane. A signature proves acceptance, not future honest storage or continuous availability.
 
-## Reference bundle
+## Run the reference implementation
 
-The complete Phase 1–5 architecture, protocol schemas, implementation, chaos tests and red-team mutation are in [artifacts/peer-grid-reference.zip](artifacts/peer-grid-reference.zip). The bundle contains:
-
-- `SPEC.md` — failure mining, scored selection, architecture, storage/consistency, compute, wire protocol and red-team report.
-- `peer-grid.ts` — executable TypeScript custody engine.
-- `peer-grid.test.ts` — partition, 40% attrition, restart, double-spend and provisional-cache tests.
-- `demo.ts` and `package.json`.
-
-## Run the reference tests
-
-Requires Node.js >= 22.16:
+Requires Node.js >= 22.16. Clone the repository, then run:
 
 ```bash
-unzip artifacts/peer-grid-reference.zip
-cd peer-grid-reference
+./scripts/unpack-reference.sh
+cd reference
 npm test
 npm run demo
 ```
 
-The reference implementation is a protocol-core milestone, not yet a full radio mesh product. BLE/Wi-Fi/LoRa adapters, production namespace provisioning, encrypted chunk storage, CRDT codecs, erasure coding and deterministic WASM execution remain separate implementation layers. See `SPEC.md` for explicit guarantees and limitations.
+The extraction script materializes the compressed source, chaos tests, demo and full specification under `reference/`. The project has no third-party runtime dependencies.
+
+## Repository layout
+
+- `artifacts/` — compressed TypeScript sources and full protocol specification.
+- `scripts/unpack-reference.sh` — deterministic extraction into readable files.
+- `reference/SPEC.md` — architecture, discovery/routing, storage/consistency, compute model, wire schemas, red-team attacks and v2 mutation.
+- `reference/peer-grid.ts` — executable PCCM custody state machine.
+- `reference/peer-grid.test.ts` — chaos, double-spend and provisional-cache tests.
+
+## Scope boundary
+
+This is a tested custody-protocol reference core, not yet a complete deployed mesh platform. BLE/Wi-Fi/LoRa radio adapters, encrypted chunk storage, canonical CBOR framing, full CRDT codecs, erasure coding, namespace provisioning and deterministic WASM execution are specified or identified as follow-on layers, not claimed as implemented.

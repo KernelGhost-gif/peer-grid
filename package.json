@@ -1,0 +1,11 @@
+{
+  "name": "peer-grid-custody-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.16.0" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test peer-grid.test.ts",
+    "demo": "node --experimental-strip-types demo.ts"
+  }
+}
