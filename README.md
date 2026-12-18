@@ -1,21 +1,16 @@
 # Peer Grid
 
-Peer Grid is an offline-first decentralized networking and application platform for devices that must exchange data and coordinate work when cloud services, DNS, public relays, or continuous connectivity are unavailable.
+Peer Grid is an offline-first decentralized networking and application platform for devices that must exchange data and coordinate work when cloud services, DNS, public relays or continuous connectivity are unavailable.
 
 ## First implementation milestone: Proof-Carrying Custody Mesh (PCCM)
 
-PCCM distinguishes four events that must never be conflated:
+PCCM distinguishes transport receipt, provisional cache, strict custody and destination delivery. A provisional cache receipt never transfers an exclusive replication right. Strict custody requires a durable receiver commit and a namespace-scoped 3-of-4 witness certificate for a generation-bound voucher move.
 
-- **Transport receipt:** bytes reached a peer.
-- **Provisional cache:** a peer fsynced a best-effort copy without acquiring exclusive custody rights.
-- **Strict custody:** a peer fsynced a capsule and acquired a unique replication voucher through a namespace-scoped 3-of-4 witness certificate.
-- **Delivery receipt:** the destination durably accepted the capsule.
-
-The core implements signed content-addressed capsules, a checksummed append-only durable journal, generation-bound voucher transitions, retry-safe transfer IDs, witness certificates, and a separate partition-cache lane. A signature proves acceptance, not future honest storage or continuous availability.
+The core implements signed content-addressed capsules, a checksummed append-only durable journal, retry-safe voucher transitions and a separate partition-cache lane. A signature proves acceptance, not future honest storage or continuous availability.
 
 ## Run the reference implementation
 
-Requires Node.js >= 22.16. Clone the repository, then run:
+Requires Node.js >= 22.16:
 
 ```bash
 ./scripts/unpack-reference.sh
@@ -24,16 +19,15 @@ npm test
 npm run demo
 ```
 
-The extraction script materializes the compressed source, chaos tests, demo and full specification under `reference/`. The project has no third-party runtime dependencies.
+The script materializes the compressed TypeScript source, chaos tests and demo into readable files under `reference/`.
 
-## Repository layout
+## Repository contents
 
-- `artifacts/` — compressed TypeScript sources and full protocol specification.
-- `scripts/unpack-reference.sh` — deterministic extraction into readable files.
-- `reference/SPEC.md` — architecture, discovery/routing, storage/consistency, compute model, wire schemas, red-team attacks and v2 mutation.
-- `reference/peer-grid.ts` — executable PCCM custody state machine.
-- `reference/peer-grid.test.ts` — chaos, double-spend and provisional-cache tests.
+- `SPEC.md` — protocol architecture, discovery/routing, storage/consistency, compute, wire schemas, attacks and v2 mutation.
+- `artifacts/` — compressed, hash-verified TypeScript source, tests and demo.
+- `scripts/unpack-reference.sh` — deterministic extraction script.
+- `package.json` — Node.js runtime/test commands.
 
 ## Scope boundary
 
-This is a tested custody-protocol reference core, not yet a complete deployed mesh platform. BLE/Wi-Fi/LoRa radio adapters, encrypted chunk storage, canonical CBOR framing, full CRDT codecs, erasure coding, namespace provisioning and deterministic WASM execution are specified or identified as follow-on layers, not claimed as implemented.
+This is a tested custody-protocol reference core, not a complete deployed mesh product. BLE/Wi-Fi/LoRa drivers, production namespace provisioning, canonical CBOR, complete CRDT/Merkle sync, erasure-coded storage and deterministic WASM execution remain explicit follow-on work; see `SPEC.md`.
