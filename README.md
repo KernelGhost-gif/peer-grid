@@ -6,7 +6,7 @@ Peer Grid is an offline-first decentralized networking and application platform 
 
 PCCM distinguishes transport receipt, provisional cache, strict custody and destination delivery. A provisional cache receipt never transfers an exclusive replication right. Strict custody requires a durable receiver commit and a namespace-scoped 3-of-4 witness certificate for a generation-bound voucher move.
 
-The core implements signed content-addressed capsules, a checksummed append-only durable journal, retry-safe voucher transitions and a separate partition-cache lane. A signature proves acceptance, not future honest storage or continuous availability.
+The reference core implements signed content-addressed capsules, a checksummed append-only journal, fsync-before-receipt, torn-tail recovery, dead-local-PID lock recovery, witness-authorized voucher transitions, idempotent retries and a separate partition-cache lane. A signature proves acceptance, not future honest storage or continuous availability.
 
 ## Run the reference implementation
 
@@ -23,10 +23,12 @@ The script materializes the compressed TypeScript source, chaos tests and demo i
 
 ## Repository contents
 
-- `SPEC.md` — protocol architecture, discovery/routing, storage/consistency, compute, wire schemas, attacks and v2 mutation.
-- `artifacts/` — compressed, hash-verified TypeScript source, tests and demo.
-- `scripts/unpack-reference.sh` — deterministic extraction script.
+- `SPEC.md` — architecture, DTN routing, storage/consistency, compute, wire schemas, attacks and v2 mutation.
+- `artifacts/` — compressed TypeScript engine, tests and demo.
+- `scripts/unpack-reference.sh` — deterministic extraction.
 - `package.json` — Node.js runtime/test commands.
+
+The chaos suite contains four tests, including a simulated process crash with a torn journal tail and stale writer lock. It verifies recovery and safe subsequent writes.
 
 ## Scope boundary
 

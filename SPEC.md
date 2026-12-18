@@ -1,75 +1,57 @@
 # Peer Grid — Proof-Carrying Custody Mesh (PCCM)
 
-**Architecture:** v0.2 reference design. **Implementation scope:** custody state machine, durable journal, vouchers, witness validation, provisional cache lane. **Primary deployment:** emergency, industrial, maritime and rural edge networks that may be disconnected for hours or days.
+**Architecture:** v0.3 reference design. **Implementation scope:** custody state machine, durable journal, vouchers, witness validation, provisional cache lane, crash recovery. **Primary deployment:** emergency, industrial, maritime and rural edge networks that may be disconnected for hours or days.
 
 ## 1. Failure model and guarantees
 
 The system assumes intermittent links, asymmetric bandwidth, node churn, limited battery/storage, NAT/firewall hostility, untrusted peers and long partitions. There may be no DNS, cloud identity, bootstrap server or public relay. It does not promise delivery without a surviving copy and a temporal path to the destination.
 
-PCCM separates four facts:
-
-1. **Transport receipt:** bytes arrived at a next hop.
-2. **Provisional cache:** an admitted peer durably cached bytes under local quota/expiry, without assuming exclusive responsibility.
-3. **Strict custody:** an admitted peer durably stored the capsule and obtained a unique replication voucher through namespace witness authorization.
-4. **Delivery:** the destination durably accepted the capsule and signed a delivery receipt.
-
-A signature proves a key made an acceptance statement; it does not prove future availability, honesty, or preservation of bytes. Conditional delivery requires an unexpired surviving copy, a temporal contact path, sufficient transfer capacity, and a routing policy that does not starve the destination.
+PCCM separates four facts: transport receipt, provisional cache, strict custody and destination delivery. A provisional cache receipt never transfers an exclusive replication right. Strict custody is a durable receiver acceptance plus a namespace-scoped 3-of-4 witness certificate for a generation-bound voucher move. A signature proves a key made an acceptance statement, not future retention, honesty or availability.
 
 ## 2. Architecture and discovery
 
-### Symmetric peers and per-object roles
+### Symmetric peer roles
 
-Every node may originate, carry, cache, store, execute or consume objects. Roles are capabilities scoped to an object:
+Any device may originate, carry, cache, store or consume. Roles are object-scoped capabilities:
 
-- Origin: signs immutable capsule content and creates initial replication vouchers.
-- Transit cache: stores a provisional copy under local quota, expiry and hop policy.
-- Custodian: owns a strict voucher and retention obligation.
-- Destination: verifies and durably accepts the capsule.
-- Witness: one of four namespace authorities that signs voucher-generation transitions.
-- Executor: optional worker for deterministic sandboxed tasks.
+- Origin signs capsule content and creates replication vouchers.
+- Transit cache stores a best-effort copy under local quota, expiry and hop limits.
+- Custodian owns a strict voucher and retention obligation.
+- Destination durably accepts the capsule.
+- Witness is one of four namespace authorities.
+- Executor is an optional deterministic workload worker.
 
-No global supernode is required. Four witnesses are configured by an offline signed namespace manifest. A strict transfer requires three distinct witness signatures. Under durable compare-and-move behavior and at most one Byzantine witness, any two 3-of-4 quorums intersect in at least two witnesses, including one honest witness. If fewer than three cooperate, strict transfer blocks by design.
+No always-on supernode is needed. Four witnesses are configured by an offline signed namespace manifest. A strict transfer requires three distinct witness signatures. Any two 3-of-4 quorums intersect in at least two witnesses; with at most one Byzantine witness, at least one honest witness is shared. If fewer than three cooperate, strict transfer blocks by design.
 
 ### DNS-free bootstrap
 
-1. QR, NFC, USB, removable media or deployment images carry signed peer cards and namespace trust roots.
-2. mDNS/multicast, BLE advertisements/GATT, Wi-Fi Direct/Aware and IPv6 link-local discover nearby peers.
-3. Peers exchange signed contact cards containing observed endpoints, capabilities, transport and expiry.
-4. LoRa carries compact rendezvous hints, urgency, peer fingerprints and summaries only; payloads move over a later higher-capacity contact.
-5. UDP hole punching is attempted only when peers already have candidate endpoints and a path to exchange them.
+Signed peer cards arrive via QR/NFC/USB/removable media. Nearby discovery uses mDNS/multicast, BLE advertisements/GATT, Wi-Fi Direct/Aware and IPv6 link-local. Peers exchange signed contact cards with observed endpoints, capabilities, transport and expiry. LoRa carries small rendezvous hints and summaries, not bulk objects. UDP hole punching is attempted only when candidate endpoints can be exchanged.
 
-A symmetric NAT or a physically disconnected network may have no direct route. Without STUN, public relays or prior encounters, arbitrary strangers cannot be discovered through unrelated NATs. The fallback is an encountered carrier, locally provisioned relay or physical data exchange.
+No design can make arbitrary strangers discover one another through unrelated symmetric NATs without an encounter, a pre-known endpoint, or a relay. Peer Grid does not hide this dependency.
 
-### Identity and security
+### Identity and transports
 
-- Node identity: Ed25519; NodeID = SHA-256(public-key encoding).
-- Session agreement: X25519; traffic keys via HKDF-SHA-256.
-- Production transport encryption: ChaCha20-Poly1305 with unique nonces using a reviewed crypto library.
-- Namespace admission: signed membership manifest or offline authority credential; open networks cannot be Sybil-free without a scarce admission resource.
-- Payloads are encrypted before chunking; epoch keys are wrapped for admitted members.
-- Revocation is only known after it propagates. Rotate namespace epochs for future content; copied plaintext cannot be remotely erased.
+Node identity: Ed25519; NodeID = SHA-256(public-key encoding). Session agreement: X25519; HKDF-SHA-256. Production payload encryption: ChaCha20-Poly1305 with unique nonces and reviewed crypto libraries. Membership and witness keys come from an offline namespace manifest. Open networks cannot be Sybil-free without an explicit scarce admission resource.
 
-### Transport adapters
-
-| Adapter | Purpose | Constraint |
+| Adapter | Intended use | Limitation |
 |---|---|---|
-| LAN/Ethernet | bulk sync | local-only reachability |
-| Wi-Fi Direct/Aware | nearby high-rate transfer | platform/group-owner asymmetry |
-| QUIC/UDP | multiplexed streams, congestion control, resumable bulk | blocked by some NATs/firewalls |
-| UDP hole punch | direct-path attempt | best effort |
-| BLE GATT/L2CAP | discovery and small/medium chunks | MTU and background limits |
-| LoRa bridge | beacons and compact summaries | airtime/duty-cycle; no bulk |
-| USB/removable media | offline ferry and bulk sync | physical custody |
+| LAN/Ethernet | bulk synchronization | local-only reachability |
+| Wi-Fi Direct/Aware | nearby high-rate transfer | platform and group-owner asymmetry |
+| QUIC/UDP | multiplexed bulk transfer, congestion control, resume | can be blocked by NAT/firewalls |
+| UDP hole punch | direct-path attempt | best effort only |
+| BLE GATT/L2CAP | discovery and small chunks | MTU/background limits |
+| LoRa bridge | beacon and compact summary | airtime/duty-cycle; no bulk |
+| USB/removable media | offline ferry | physical transfer |
 
-Each adapter provides discover/authenticate/control/chunk/pause/resume/link-cost/max-frame/contact-end operations. An adapter never issues application delivery acknowledgements.
+Adapters expose discover/authenticate/control/chunk/pause/resume/link-cost/max-frame/contact-end operations. An adapter never issues application delivery receipts.
 
 ## 3. DTN routing and replication
 
-Each node maintains a bounded local encounter graph: authenticated peer, first/last contact, duration, bytes, directionality, failure domain and transport cost. Direct encounter predictability may update as:
+Each node maintains a bounded local encounter graph: authenticated peer, first/last contact, duration, bytes, directionality, failure domain and transport cost. Direct encounter predictability:
 
 `P(a,b) := P(a,b) + (1-P(a,b))P_init`
 
-Transitive hints:
+Transitive hint:
 
 `P(a,d) := P(a,d) + (1-P(a,d))P(a,b)P(b,d)beta`
 
@@ -77,70 +59,68 @@ Decay:
 
 `P := P * gamma^elapsed_periods`
 
-Only locally observed authenticated encounters update trusted estimates. Candidate next-hop utility:
+Only locally observed authenticated encounters update trusted estimates. Candidate utility:
 
 `U = w1*P(peer,dest) + w2*encounter_rate + w3*failure_domain_novelty - w4*queue_delay - w5*energy_cost - w6*transfer_cost`
 
-Weights are measured deployment parameters, not universal constants. Peer-advertised scores are untrusted. Retain multiple candidates across independent transports/failure domains; preserve the last strict source copy until valid strict custody or destination delivery is confirmed.
+Weights must be measured per deployment. Peer-advertised scores are untrusted. Preserve multiple next hops across independent transports/failure domains; retain the last strict source copy until valid strict custody or destination delivery.
 
-Small critical objects receive multiple full copies across independent failure domains. Large payloads may use Reed–Solomon 6 data + 4 parity shards: any six of ten reconstruct; four missing holders are survivable only if failures are sufficiently independent. Send metadata/manifests before bulk payloads; use bounded retries, per-contact byte budgets and resumable content-addressed chunks. Never unrestricted-flood.
+Small critical objects receive independent full copies. Large objects may use Reed–Solomon 6 data + 4 parity shards: any six of ten reconstruct, subject to failure independence. Send metadata before payload, respect per-contact byte budgets, and resume content-addressed chunks.
 
-## 4. Capsule, voucher and durable custody protocol
+## 4. Capsule, voucher and durable transfer
 
-A capsule is immutable:
+Immutable capsule:
 
 `capsule_id = SHA-256(canonical(CapsuleContent))`
 
 `CapsuleContent = {origin_id, namespace_id, destination_id, created_at, expires_at, priority, hop_limit, payload_root, payload_length, encryption_epoch, schema_id}`
 
-The signed origin envelope binds the content and capsule ID. A manifest binds chunk index/hash/length and coding parameters. Chunks are independently hash-verified, staged, fsynced and atomically promoted.
+An origin signature binds the content and ID. A manifest binds chunk index/hash/length and coding parameters. Chunks are staged, hash-verified, fsynced and atomically promoted.
 
-A strict voucher is:
+Voucher:
 
 `Voucher = {voucher_id, capsule_id, owner_id, generation}`
 
-A transfer move is:
+Move transcript:
 
 `Move = {transfer_id, capsule_id, voucher_id, from_id, to_id, from_generation, to_generation, prepared_receipt_digest}`
 
-Protocol:
+Transfer sequence:
 
 1. Sender offers a specific voucher and capsule.
-2. Receiver verifies the origin envelope and payload, writes the capsule plus pending transfer, fsyncs, and signs PREPARED.
-3. Three of four configured witnesses sign the exact Move. Witnesses durably compare-and-move the voucher from generation g to g+1 and refuse conflicting moves.
+2. Receiver verifies content, stages the payload, journals a pending transfer and fsyncs before signing PREPARED.
+3. Three witnesses sign the exact move. Each witness durably compares the current owner/generation and records one accepted transition before its signature leaves the process.
 4. Receiver atomically journals capsule, new voucher owner and signed CUSTODY_RECEIPT, then fsyncs.
-5. Sender verifies the receipt and only then removes its voucher.
-6. Retries use the same transfer_id; duplicate messages are idempotent. Following crash after witness authorization, retry that exact transition. A stranded voucher may reduce availability but must not permit a second owner.
+5. Sender verifies the receipt and only then releases its voucher.
+6. Retries use the same transfer ID and transcript. A crash after witness authorization retries that exact move; conflicting moves are rejected.
 
-A strict receipt proves durable acceptance at that time, not future retention. Later random read-back challenges and replica diversity can detect loss but cannot force an untrusted device to preserve bytes.
+A strict receipt proves durable acceptance at that time, not future retention. Random read-back challenges and replica diversity can detect loss but cannot force an untrusted peer to preserve data.
 
-## 5. Storage, consistency and sync
+## 5. Storage, consistency and anti-entropy
 
 Actor-signed application operation:
 
 `Op = {namespace, epoch, actor_id, actor_seq, prev_hash, deps, hlc, kind, payload_hash, payload, signature}`
 
-Actor sequence is monotonic; prev_hash creates an actor chain; deps are dotted vector-clock frontiers. HLC is a hint, not a global ordering authority. A repeated actor/sequence with a different predecessor is a fork: preserve both signed branches, quarantine later writes from that actor, and apply namespace/human resolution.
+Actor sequence is monotonic; prev_hash creates an actor chain; deps are dotted causal frontiers. HLC is a hint, not a global ordering authority. Same actor/sequence with different predecessor is a fork: preserve signed branches and quarantine later writes from that actor pending resolution.
 
-Use type-specific CRDTs: OR-set for labels, multi-value register for concurrent fields, PN-counter for appropriate counts, escrow/bounded-counter rights for scarce inventory, append-only events for attribution. No universal last-write-wins for safety-critical fields.
+Use type-specific CRDTs: OR-set for labels, multi-value register for concurrent fields, PN-counter for appropriate counts, escrow/bounded-counter rights for scarce inventory, append-only events for attribution. Do not use universal last-write-wins for safety-critical fields.
 
-Anti-entropy is HELLO (versions/epochs/resources), SUMMARY (actor heads/Merkle roots/frontiers), Merkle range proof, WANT, CHUNK, ACK_RECEIVED, then separate durable CUSTODY_RECEIPT. Narrow links send epoch/critical actor heads first. Transport ACK never implies custody. Resume by chunk ID and byte range.
+Anti-entropy: HELLO (versions/epochs/resources), SUMMARY (actor heads/Merkle roots/frontiers), Merkle range proof, WANT, CHUNK, ACK_RECEIVED, then separate durable CUSTODY_RECEIPT. Narrow links exchange metadata and critical actor heads first. Resume by chunk ID/range. Transport ACK never implies custody.
 
-GC requires every active member in a membership epoch to acknowledge a dominating snapshot frontier, or a signed administrative retirement policy. Retain tombstones until stable frontier passes. Evict expired provisional cache first, then regenerable cache, then low-priority unpinned shards. Never silently discard pinned critical records; emit signed storage-loss events. Namespace quotas prevent resource starvation. Peer clocks are untrusted: local monotonic acceptance and bounded lifetime clamps govern local retention.
+GC requires active members in a membership epoch to acknowledge a dominating snapshot frontier or a signed administrative retirement policy. Retain tombstones until stable frontier passes. Evict expired provisional cache first, then regenerable cache, then low-priority unpinned shards. Never silently discard pinned critical records; emit signed storage-loss events. Local monotonic acceptance and TTL clamps govern retention because peer clocks are untrusted.
 
-## 6. Fault-tolerant computation
+## 6. Fault-tolerant compute
 
 `WorkID = H(module_hash || runtime_profile || input_hashes || canonical_parameters || ABI_version)`
 
-Use deterministic WASM with clocks, ambient randomness, filesystem, network and arbitrary host calls disabled. Fix floating-point semantics or use integer/fixed-point arithmetic. Enforce fuel, memory, output-size and wall-budget limits. Tasks form an immutable DAG with deterministic partition boundaries and idempotent output keys.
+Use deterministic WASM with clocks, ambient randomness, filesystem, network and arbitrary host calls disabled. Fix floating-point semantics or use integer/fixed-point arithmetic. Enforce fuel, memory and output-size limits. Tasks form immutable DAGs with deterministic partition boundaries and idempotent output keys.
 
-For critical tasks, assign nine independent workers across distinct failure domains and require three matching result hashes. Under at most two Byzantine workers and at most four crash/dropout workers among those nine, at least three honest replicas remain. If quorum is absent, do not commit. This is redundant deterministic execution, not a succinct proof; worst-case execution cost is 9x.
-
-Checkpoint at deterministic boundaries and bind module/runtime, input cursor, DAG frontier and snapshot hash. Store 6-of-10 erasure-coded checkpoint shards across failure domains. Four missing shard holders leave six reconstructable shards, assuming no correlated outage. Each result binds WorkID, runtime, input root, lease epoch, output root and checkpoint parent.
+For critical tasks, assign nine workers across distinct failure domains and require three matching result hashes. Under at most two Byzantine workers and at most four crash/dropout workers, at least three honest replicas remain. If quorum is absent, do not commit. This is redundant execution, not a succinct proof; worst-case compute cost is 9x. Checkpoints bind module/runtime, input cursor, DAG frontier and snapshot hash; 6-of-10 checkpoint shards allow reconstruction after four missing holders if failures are independent.
 
 ## 7. Wire protocol
 
-All multi-byte integers are network byte order. Fixed header is 128 bytes:
+Fixed header is 128 bytes, network byte order:
 
 | Field | Bytes |
 |---|---:|
@@ -157,27 +137,35 @@ All multi-byte integers are network byte order. Fixed header is 128 bytes:
 | lifetime_hint_ms | 8 |
 | sender_sequence | 8 |
 
-LoRa uses a compact microframe, never the full header or bulk body. Message codes: HELLO 0x01, AUTH 0x02, CONTACT_CARD 0x03; SUMMARY 0x10, WANT 0x11, CHUNK 0x12, ACK_RECEIVED 0x13; CUSTODY_OFFER 0x20, PREPARED 0x21, VOUCHER_MOVE 0x22, COMMIT 0x23, CUSTODY_RECEIPT 0x24, TRANSIT_CACHE 0x25, TRANSIT_RECEIPT 0x26, DELIVERY_RECEIPT 0x27; APP_OP 0x30, MERKLE_PROOF 0x31; TASK_OFFER 0x40, TASK_RESULT 0x41, CHECKPOINT 0x42; FLOW_PAUSE 0x50.
+LoRa uses a compact microframe only. Message codes: HELLO 0x01, AUTH 0x02, CONTACT_CARD 0x03; SUMMARY 0x10, WANT 0x11, CHUNK 0x12, ACK_RECEIVED 0x13; CUSTODY_OFFER 0x20, PREPARED 0x21, VOUCHER_MOVE 0x22, COMMIT 0x23, CUSTODY_RECEIPT 0x24, TRANSIT_CACHE 0x25, TRANSIT_RECEIPT 0x26, DELIVERY_RECEIPT 0x27; APP_OP 0x30, MERKLE_PROOF 0x31; TASK_OFFER 0x40, TASK_RESULT 0x41, CHECKPOINT 0x42; FLOW_PAUSE 0x50.
 
-Wire body encoding is deterministic CBOR with definite lengths. The code reference uses sorted-key JSON for dependency-free signing examples; it is not the production wire encoding.
+Production wire bodies use deterministic CBOR with definite lengths. The TypeScript reference uses sorted-key JSON to keep signing examples dependency-free; it is not the production wire encoding.
 
-Peer contact state: COLD → DISCOVERED → AUTHENTICATED → SESSION → SUMMARY_SYNC → TRANSFERRING → QUIESCENT → CONTACT_LOST (or REJECTED). Strict custody: CREATED → OFFERED → PREPARED → WITNESS_AUTHORIZED → COMMITTED → IN_TRANSIT → DELIVERED. Provisional cache: OFFERED → LOCAL_QUOTA_CHECK → CACHE_FSYNC → PROVISIONAL_RECEIPT → EXPIRE_OR_PROMOTE.
+State machines: peer COLD→DISCOVERED→AUTHENTICATED→SESSION→SUMMARY_SYNC→TRANSFERRING→QUIESCENT→CONTACT_LOST (or REJECTED). Strict custody CREATED→OFFERED→PREPARED→WITNESS_AUTHORIZED→COMMITTED→IN_TRANSIT→DELIVERED. Provisional cache OFFERED→QUOTA_CHECK→CACHE_FSYNC→PROVISIONAL_RECEIPT→EXPIRE_OR_PROMOTE.
 
-## 8. Red-team findings and v2 patch
+## 8. Red-team and v2 mutation
 
-1. **Sybil flood:** generated keys are not unique people. Require namespace credentials/physical introduction, quotas per credential and failure domain, bounded unknown-peer handshakes and per-radio airtime budgets. Open mesh Sybil resistance requires an explicit scarce resource.
-2. **Eclipse capture:** attacker fills neighbor view and withholds paths. Use authenticated observed encounters, diverse transports/domains, exploration dials and multiple next-hop candidates; never trust peer-advertised route scores.
-3. **Voucher double-spend / false custody:** sender signs conflicting local transfers or receiver deletes bytes after receipt. Fixed voucher IDs, monotonic generations and 3-of-4 witness compare-and-move prevent conflicting authorized ownership under the stated Byzantine assumption. Audits can detect retention failures, not prevent them.
-4. **Compute result forgery:** bind output to WorkID/runtime/input/lease/checkpoint, require three matching of nine distinct workers and do not commit without quorum.
+1. **Sybil flood:** key possession is not uniqueness. Require namespace credentials/physical introduction, quota per credential/failure domain, bounded unknown-peer handshakes and radio airtime budgets. Open mesh Sybil resistance needs a scarce admission resource.
+2. **Eclipse capture:** use locally observed authenticated encounters, diverse transports/domains, exploration dials and multiple next hops. Never trust peer-advertised route scores.
+3. **Voucher double-spend / false custody:** fixed voucher IDs, monotonic generations and 3-of-4 compare-and-move prevent conflicting authorized ownership under at most one Byzantine witness. Audits can detect retention failures, not prevent them.
+4. **Compute forgery:** bind output to WorkID/runtime/input/lease/checkpoint; require three matching results from nine distinct workers; do not commit without quorum.
 
-**Fatal flaw in strict-only v1:** requiring three witnesses for every new replica blocks custody transfer when a partition isolates the quorum.
+### Architectural fatal flaw and v2 patch
 
-**v2 mutation — dual lanes:** retain the strict 3-of-4 voucher lane, but allow an admitted peer to fsync bounded provisional cache copies during a partition. A TRANSIT_RECEIPT says PROVISIONAL_CACHE, never CUSTODY; it creates no voucher, cannot release the last strict source and is subject to local quota, expiry, hop and eviction policy. When quorum returns, the source may promote a cached peer using the normal strict transfer.
+Strict-only v1 requires three witnesses for every new replica. A partition leaving only two reachable witnesses prevents new strict custody exactly when disconnected operation needs more carrying capacity.
 
-Trade-off: partition availability and low-latency opportunistic carrying improve, but global replica count is not bounded for provisional copies; duplicate storage and eviction pressure increase. Strict ownership still requires quorum latency.
+V2 adds a separate **provisional transit-cache lane**. An admitted peer can fsync a bounded cache copy and sign a receipt explicitly marked `PROVISIONAL_CACHE`. It gains no voucher, cannot release the last strict source, and is governed by local quota, expiry, hop and eviction policies. It can be promoted to strict custody after quorum returns.
 
-## 9. Implementation status and production gates
+**Trade-off:** better partition availability and lower latency for opportunistic carrying; more duplicate bytes and local storage pressure; global provisional replica count is not guaranteed. Strict ownership still requires quorum latency.
 
-Implemented in the reference: Ed25519 identity/signatures, SHA-256 capsule IDs, checksummed append-only journal with fsync-before-receipt, crash replay, voucher genesis, prepare/commit transfer, 3-of-4 witness moves, sender finalization, idempotent retry and provisional cache quota/hop/expiry handling. Chaos tests cover partition, 40% participant attrition, restart, final delivery, stale voucher double-spend and cache-lane semantics.
+### Critical implementation flaw found and patched
 
-Not implemented yet: production BLE/Wi-Fi/LoRa adapters, namespace key provisioning/rotation, deterministic CBOR, encrypted-at-rest chunk store, complete Merkle/CRDT codecs, Reed–Solomon object pipeline, deterministic WASM runtime, task scheduler, hardware monotonic counters and model-checked witness state. Before safety-critical deployment: cross-language test vectors, fuzzing, crash injection, model checking, real-radio energy/airtime benchmarks and independent cryptographic review are required.
+The initial journal replay ignored a partial final record but left its bytes on disk. The next append could concatenate valid JSON to the fragment and poison the next restart. V2 scans the journal as bytes, truncates to the last complete newline-terminated frame using `ftruncate`, and `fsync`s before accepting new writes. Complete checksum-invalid frames still fail closed.
+
+The original stale lock required manual cleanup after process death. V2 writes PID plus a random lock token and reclaims only after local `process.kill(pid, 0)` returns `ESRCH`. Malformed locks, symlinks, live PIDs, `EPERM`, PID reuse ambiguity and other errors fail closed. Stale rename is atomic; lock release checks the owner token. This is a same-host lock, not a distributed lock for shared network filesystems.
+
+The v2 chaos suite has four tests: partition plus 40% participant loss and final delivery; stale-voucher double-spend rejection; provisional caching without mislabeling custody; and torn-tail plus stale-lock crash recovery.
+
+## 9. Production blockers
+
+Not yet implemented: production BLE/Wi-Fi/LoRa adapters, namespace provisioning and witness rotation, deterministic CBOR test vectors, encrypted-at-rest chunk store, complete CRDT/Merkle sync, Reed–Solomon object pipeline, deterministic WASM runtime/task scheduler, hardware monotonic counters, fuzzing, model checking and independent cryptographic review. The current code is a tested custody protocol core, not a production-certified life-safety system.
